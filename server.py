@@ -1,6 +1,7 @@
 """Runs Aangan on your laptop and talks to Sarvam, keeping your API key private."""
 import json
 import os
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -23,22 +24,51 @@ def load_key():
 KEY = load_key()
 
 
-def speech_to_text(audio, mime):
-    """Saaras turns the recording into English text."""
+LANGUAGES = {
+    "as-IN": "Assamese", "bn-IN": "Bengali", "brx-IN": "Bodo", "doi-IN": "Dogri", "en-IN": "English",
+    "gu-IN": "Gujarati", "hi-IN": "Hindi", "kn-IN": "Kannada", "kok-IN": "Konkani", "ks-IN": "Kashmiri",
+    "mai-IN": "Maithili", "ml-IN": "Malayalam", "mni-IN": "Manipuri", "mr-IN": "Marathi", "ne-IN": "Nepali",
+    "od-IN": "Odia", "pa-IN": "Punjabi", "sa-IN": "Sanskrit", "sat-IN": "Santali", "sd-IN": "Sindhi",
+    "ta-IN": "Tamil", "te-IN": "Telugu", "ur-IN": "Urdu",
+}
+
+
+def speech_to_text(audio, mime, mode="transcribe", language=None):
+    """Saaras writes down the words in the language they were spoken."""
     ext = "mp4" if "mp4" in mime else "ogg" if "ogg" in mime else "webm"
     r = requests.post(
         "https://api.sarvam.ai/speech-to-text",
         headers={"api-subscription-key": KEY},
         files={"file": (f"note.{ext}", audio, mime)},
-        data={"model": "saaras:v4", "mode": "translate"},
+        data={"model": "saaras:v4", "mode": mode, "language_code": language if language in LANGUAGES else "unknown"},
         timeout=60,
     )
     r.raise_for_status()
-    return r.json()["transcript"]
+    result = r.json()
+    return result["transcript"].strip(), result.get("language_code")
 
 
-def key_points(text):
-    """Sarvam 105B picks out what to remember for the next call."""
+def valid_date(value):
+    try:
+        return date.fromisoformat(value).isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def key_points(text, today, language):
+    """Sarvam 105B picks what to remember, and when to ask about it."""
+    day = date.fromisoformat(today)
+    prompt = (
+        f"Today is {day:%A}, {today}. The note below is about a family member. "
+        "Reply with JSON only: "
+        '{"opener": "...", "points": [{"text": "...", "ask_on": "YYYY-MM-DD or null"}]}. '
+        "opener is one short warm sentence to begin the next call. "
+        "Give at most 3 points, each under 10 words. "
+        f"The note is in {LANGUAGES.get(language, 'its own language')}. "
+        "Write opener and text in the SAME language and script as the note. Never translate. "
+        "ask_on is the date of an event mentioned in the note, otherwise null. "
+        "Use only facts in the note."
+    )
     try:
         r = requests.post(
             "https://api.sarvam.ai/v1/chat/completions",
@@ -47,22 +77,70 @@ def key_points(text):
                 "model": "sarvam-105b",
                 "reasoning_effort": None,
                 "temperature": 0.2,
-                "max_tokens": 200,
+                "max_tokens": 700,
                 "messages": [
-                    {"role": "system", "content": "From this note about a family member, list at most 3 things to ask or remember on the next call. One per line, under 8 words each. No numbering. Use only facts in the note."},
+                    {"role": "system", "content": prompt},
                     {"role": "user", "content": text},
                 ],
             },
             timeout=60,
         )
         r.raise_for_status()
-        lines = r.json()["choices"][0]["message"]["content"].splitlines()
-        points = [line.strip(" -*•\t") for line in lines if line.strip(" -*•\t")]
+        reply = r.json()["choices"][0]["message"]["content"]
+        found = json.loads(reply[reply.index("{") : reply.rindex("}") + 1])
+        points = [
+            {"text": str(p["text"]), "due": valid_date(p.get("ask_on"))}
+            for p in found["points"]
+            if p.get("text")
+        ]
         if points:
-            return points[:3]
-    except (requests.RequestException, KeyError, TypeError, AttributeError) as error:
+            return str(found.get("opener") or ""), points[:3]
+    except (requests.RequestException, KeyError, TypeError, ValueError, AttributeError) as error:
         print("Key points failed, saving the words instead:", error)
-    return [text]
+    return "", [{"text": text, "due": None}]
+
+
+VOICES = {"bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"}
+
+
+def translate(text, source, target):
+    """Sarvam Translate helps where Bulbul has no voice for a language yet."""
+    r = requests.post(
+        "https://api.sarvam.ai/translate",
+        headers={"api-subscription-key": KEY},
+        json={
+            "input": text[:2000],
+            "source_language_code": source,
+            "target_language_code": target,
+            "model": "sarvam-translate:v1",
+        },
+        timeout=60,
+    )
+    r.raise_for_status()
+    return r.json()["translated_text"]
+
+
+def text_to_speech(text, language):
+    """Bulbul reads the notes aloud. Returns the audio and the language spoken."""
+    if language not in VOICES:
+        if language in LANGUAGES:
+            text = translate(text, language, "hi-IN")
+            language = "hi-IN"
+        else:
+            language = "en-IN"
+    r = requests.post(
+        "https://api.sarvam.ai/text-to-speech",
+        headers={"api-subscription-key": KEY},
+        json={
+            "text": text[:1500],
+            "target_language_code": language,
+            "model": "bulbul:v3",
+            "speaker": "priya",
+        },
+        timeout=60,
+    )
+    r.raise_for_status()
+    return r.json()["audios"][0], language
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -85,23 +163,36 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Not found"})
 
     def do_POST(self):
-        if not (self.local() and self.path == "/api/recap" and self.headers.get("X-Aangan")):
+        routes = ("/api/recap", "/api/name", "/api/speak")
+        if not (self.local() and self.path in routes and self.headers.get("X-Aangan")):
             return self.reply(404, {"error": "Not found"})
         if not KEY:
             return self.reply(500, {"error": "Add your key to the .env file, then restart."})
         size = int(self.headers.get("Content-Length", 0))
         if not 0 < size < 5_000_000:
             return self.reply(400, {"error": "The recording is empty or too big."})
+        body = self.rfile.read(size)
         mime = self.headers.get("Content-Type", "audio/webm").split(";")[0]
         try:
-            text = speech_to_text(self.rfile.read(size), mime).strip()
+            if self.path == "/api/speak":
+                wanted = json.loads(body)
+                audio, spoken = text_to_speech(wanted["text"], wanted.get("language"))
+                return self.reply(200, {"audio": audio, "spoken": spoken})
+            if self.path == "/api/name":
+                heard, _ = speech_to_text(body, mime, "translit")
+                return self.reply(200, {"heard": heard})
+            chosen = self.headers.get("X-Lang")
+            text, detected = speech_to_text(body, mime, language=chosen)
+            language = chosen if chosen in LANGUAGES else detected or "en-IN"
             if not text:
                 return self.reply(400, {"error": "I didn't hear any words."})
-            self.reply(200, {"transcript": text, "points": key_points(text)})
+            today = valid_date(self.headers.get("X-Date")) or date.today().isoformat()
+            opener, points = key_points(text, today, language)
+            self.reply(200, {"transcript": text, "language": language, "opener": opener, "points": points})
         except requests.HTTPError as error:
             print(error.response.text)
             self.reply(502, {"error": f"Sarvam said {error.response.status_code}. See the terminal."})
-        except (requests.RequestException, KeyError) as error:
+        except (requests.RequestException, KeyError, ValueError, IndexError) as error:
             print(error)
             self.reply(502, {"error": "Could not reach Sarvam."})
 

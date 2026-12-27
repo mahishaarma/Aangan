@@ -3,6 +3,7 @@
 <meta name="claude:search" content="A 3D walk through a family garden. Scroll along a stone path past one tree for each person, grown from seed by the days you call. The sky follows the clock and each tree lists what to ask next.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Inter:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari&family=Noto+Sans+Bengali&family=Noto+Sans+Gurmukhi&family=Noto+Sans+Gujarati&family=Noto+Sans+Oriya&family=Noto+Sans+Tamil&family=Noto+Sans+Telugu&family=Noto+Sans+Kannada&family=Noto+Sans+Malayalam&family=Noto+Naskh+Arabic&family=Noto+Sans+Ol+Chiki&family=Noto+Sans+Meetei+Mayek&display=swap">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0e140f;color:#f4efe4;font:400 14px/1.45 Inter,system-ui,sans-serif}
 body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;box-shadow:inset 0 0 120px 20px #0007}canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
@@ -24,9 +25,15 @@ body{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-
 #grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}#grid button{display:flex;gap:8px;align-items:center;text-align:left}#grid i{width:14px;height:14px;border-radius:50%;flex:none}
 #tools{right:12px;bottom:16px;display:flex;gap:8px}#tools button{width:44px;height:44px;border-radius:50%;background:#0f1a12cc;font-size:22px;padding:0}
 #toast{left:16px;right:16px;bottom:74px;margin:auto;width:fit-content;max-width:90%;background:#0f1a12ee;border-radius:20px;padding:9px 16px;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none}#toast.on{opacity:1}
+#bell{top:80px;left:16px;max-width:80%;background:#d9b46a;color:#1b1406;border:0;border-radius:20px;text-align:left}
+#who{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.page{border-top:1px solid #ffffff22;padding:10px 0}.page small{display:block;color:#d9b46a}.page button{margin-top:6px}
 </style></head><body>
 <canvas id="c" role="img" aria-label="3D garden path with one tree for each family member"></canvas><div id="space"></div>
 <header class="hud"><div><h1>Aangan</h1><span id="today"></span></div><div id="clock"><span id="time"></span><span id="date"></span></div></header>
+<button class="hud" id="bell" hidden></button>
+<section class="sheet" id="callSheet" hidden><h2>Who are you calling?</h2><div id="who"></div>
+<div class="row"><button class="main" id="sayName">&#127908; Say a name</button><button id="readAll">&#128266; Read everyone</button><button id="callClose">Close</button></div></section>
+<section class="sheet" id="diary" hidden><h2 id="diaryTitle"></h2><div id="pages"></div><div class="row"><button class="main" id="diaryClose">Done</button></div></section>
 <div class="hud" id="toast" role="status" aria-live="polite"></div>
 <div class="hud" id="tools"><button id="addBtn" aria-label="Add a person">+</button><button id="setBtn" aria-label="Garden settings">&#8942;</button></div>
 <section class="sheet" id="setup" hidden><h2 id="setupTitle">Who is in your family?</h2>
@@ -35,6 +42,7 @@ body{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-
 <section class="sheet" id="seeds" hidden><h2 id="seedTitle"></h2><div id="grid"></div><div class="row"><button id="later">Choose later</button></div></section>
 <section class="sheet" id="menu" hidden><h2 id="menuTitle">Garden</h2>
 <div class="row"><select id="scene" aria-label="Garden style"><option>Flowering</option><option>Green</option><option>Bamboo</option></select><button id="change">Change seed</button></div>
+<div class="row"><label for="lang" style="width:auto">Their language</label><select id="lang"></select></div>
 <div class="row"><button id="wipe">Clear notes</button><button id="remove">Remove person</button><button class="main" id="close">Done</button></div></section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -84,17 +92,29 @@ const stoneMs=["#d6d0c4","#b9b4aa","#c9bfae"].map(c=>new THREE.MeshStandardMater
 function flag(k){const g=new THREE.CylinderGeometry(.95,1.05,.13,22,1),p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),a=Math.atan2(z,x),f=1+.13*Math.sin(3*a+k)+.08*Math.sin(5*a+k*2)+.04*Math.sin(11*a+k);p.setX(i,x*f);p.setZ(i,z*f)}g.computeVertexNormals();return g}
 function rock(k){const g=new THREE.IcosahedronGeometry(1,2),p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),f=1+.18*Math.sin(3*x+k)*Math.sin(4*y+k)+.12*Math.sin(5*z+2*k);p.setXYZ(i,x*f,y*f,z*f)}g.computeVertexNormals();return g}
 function strew(p,n,size,f){const m=new THREE.InstancedMesh(rock(n%7),stoneMs[n%3],n);for(let i=0;i<n;i++){const[x,y,z]=f(i);O.position.set(x,y,z);O.rotation.set(R(0,6),R(0,6),R(0,6));const s=size*R(.5,1.3);O.scale.set(s*R(1,1.5),s*.6,s);O.updateMatrix();m.setMatrixAt(i,O.matrix)}m.receiveShadow=true;p.add(m)}
-const notes=i=>{const p=st.people[i];if(!p.points)p.points=p.note?p.note.split(/[.;,]+/).map(s=>s.trim()).filter(Boolean):[];return p.points};
+const FONTS="Inter,'Noto Sans Devanagari', 'Noto Sans Bengali', 'Noto Sans Gurmukhi', 'Noto Sans Gujarati', 'Noto Sans Oriya', 'Noto Sans Tamil', 'Noto Sans Telugu', 'Noto Sans Kannada', 'Noto Sans Malayalam', 'Noto Naskh Arabic', 'Noto Sans Ol Chiki', 'Noto Sans Meetei Mayek','Nirmala UI',sans-serif";
+const LANGS={"hi-IN":"Hindi","en-IN":"English","as-IN":"Assamese","bn-IN":"Bengali","brx-IN":"Bodo","doi-IN":"Dogri","gu-IN":"Gujarati","kn-IN":"Kannada","ks-IN":"Kashmiri","kok-IN":"Konkani","mai-IN":"Maithili","ml-IN":"Malayalam","mni-IN":"Manipuri","mr-IN":"Marathi","ne-IN":"Nepali","od-IN":"Odia","pa-IN":"Punjabi","sa-IN":"Sanskrit","sat-IN":"Santali","sd-IN":"Sindhi","ta-IN":"Tamil","te-IN":"Telugu","ur-IN":"Urdu"};
+const ymd=(d=new Date())=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const norm=p=>{p.points=(p.points||[]).map(x=>typeof x=="string"?{t:x,lang:"en-IN",due:null}:x);p.mem=p.mem||[];return p};
+const isDue=x=>{if(!x.due)return false;const n=(new Date(ymd())-new Date(x.due))/864e5;return n>=0&&n<=2};
+const notes=i=>norm(st.people[i]).points;
 function board(g,i){const c=document.createElement("canvas");c.width=512;c.height=400;const q=c.getContext("2d"),list=notes(i).slice(-3);
 q.fillStyle="#4a2f1c";q.fillRect(0,0,512,400);for(let k=0;k<260;k++){q.fillStyle=k%2?"#3a2313":"#5b3b23";q.fillRect(R(0,512),R(0,400),R(20,120),R(1,3))}q.strokeStyle="#8a623c";q.lineWidth=16;q.strokeRect(8,8,496,384);
-q.fillStyle="#f6e9cd";q.font="600 62px 'Cormorant Garamond',Georgia,serif";q.fillText(st.people[i].n,34,78);q.font="500 25px Inter,sans-serif";q.fillStyle="#d9b46a";const pl=st.people[i].plant,d=st.people[i].days;q.fillText(pl?pl.toUpperCase()+" · "+STAGE[stageOf(d)].toUpperCase()+" · DAY "+d:"NO SEED YET",36,116);
-q.fillStyle="#fff8e8";q.font="500 31px Inter,sans-serif";let y=164;if(!list.length){q.fillStyle="#d8c7a4";q.fillText(st.people[i].plant?"Tap the mic after":"Tap this board to",34,190);q.fillText(st.people[i].plant?"your call.":"choose a seed.",34,232)}
-for(const item of list){let line="• ",rows=0;for(const w of item.split(" ")){if(q.measureText(line+w).width>(y>290?340:440)&&line.length>3){if(rows){line+="…";break}q.fillText(line,34,y);y+=36;line="   ";rows=1}line+=w+" "}if(y<372)q.fillText(line,34,y);y+=48}
+q.fillStyle="#f6e9cd";q.font="600 62px 'Cormorant Garamond',Georgia,serif";q.fillText(st.people[i].n,34,78);q.font="500 25px Inter,'Nirmala UI',sans-serif";q.fillStyle="#d9b46a";const pl=st.people[i].plant,d=st.people[i].days;q.fillText(pl?pl.toUpperCase()+" · "+STAGE[stageOf(d)].toUpperCase()+" · DAY "+d:"NO SEED YET",36,116);
+q.fillStyle="#fff8e8";q.font="500 31px "+FONTS;let y=164;if(!list.length){q.fillStyle="#d8c7a4";q.fillText(st.people[i].plant?"Tap the mic after":"Tap this board to",34,190);q.fillText(st.people[i].plant?"your call.":"choose a seed.",34,232)}
+for(const it of list){const item=it.t;const rtl=/[\u0600-\u06FF]/.test(item);q.direction=rtl?"rtl":"ltr";q.textAlign=rtl?"right":"left";const bx=rtl?478:34;let line=isDue(it)?"★ ":"• ",rows=0;for(const w of item.split(" ")){if(q.measureText(line+w).width>(y>290?340:440)&&line.length>3){if(rows){line+="…";break}q.fillText(line,bx,y);y+=36;line="   ";rows=1}line+=w+" "}if(y<372)q.fillText(line,bx,y);y+=48}q.direction="ltr";q.textAlign="left";
 q.fillStyle="#d9b46a";q.beginPath();q.arc(440,328,44,0,7);q.fill();q.strokeStyle=q.fillStyle="#2a1a08";q.lineWidth=6;q.beginPath();q.roundRect?q.roundRect(429,302,22,36,11):q.rect(429,302,22,36);q.fill();q.beginPath();q.arc(440,324,22,0,3.1416);q.moveTo(440,346);q.lineTo(440,358);q.stroke();
 const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=8;
 const b=new THREE.Group(),side=i%2?1:-1;b.position.set(-side*1.62,0,.55);b.rotation.y=side*.2;
 const wood=new THREE.MeshStandardMaterial({map:barkT,roughness:1});for(const x of[-.7,.7])mesh(b,new THREE.CylinderGeometry(.05,.06,1,8),wood,x,.5,-.06);
-mesh(b,new THREE.BoxGeometry(1.84,1.44,.08),wood,0,1.12,-.05);const face=mesh(b,new THREE.PlaneGeometry(1.76,1.37),new THREE.MeshBasicMaterial({map:t,color:0xe8e2d8}),0,1.12,.001);face.castShadow=false;face.userData={act:"mic",i};g.add(b)}
+mesh(b,new THREE.BoxGeometry(1.84,1.44,.08),wood,0,1.12,-.05);const face=mesh(b,new THREE.PlaneGeometry(1.76,1.37),new THREE.MeshBasicMaterial({map:t,color:0xe8e2d8}),0,1.12,.001);face.castShadow=false;face.userData={act:"mic",i};
+const flat=c=>new THREE.MeshBasicMaterial({color:c}),ghost=new THREE.MeshBasicMaterial({visible:false});
+norm(st.people[i]).mem.slice(-6).forEach((m,k)=>{const x=-.75+k*.3;for(let n=0;n<5;n++)mesh(b,new THREE.SphereGeometry(.065,10,8),flat(0xf3a6bd),x+Math.cos(n*1.256)*.075,1.93+Math.sin(n*1.256)*.075,0).castShadow=false;mesh(b,new THREE.SphereGeometry(.05,10,8),flat(0xffd566),x,1.93,.05);mesh(b,new THREE.SphereGeometry(.16,8,6),ghost,x,1.93,0).userData={act:"mem",i}});
+if(notes(i).some(isDue)){const lan=new THREE.Group(),kite=new THREE.Group();
+mesh(lan,new THREE.CylinderGeometry(.2,.2,.38,12),flat(0xffb347),0,0,0);for(const y of[.23,-.23])mesh(lan,new THREE.CylinderGeometry(.12,.22,.09,12),flat(0x5a2d12),0,y,0);mesh(lan,new THREE.CylinderGeometry(.008,.008,.35,4),flat(0x2a1a08),0,.43,0);mesh(lan,new THREE.SphereGeometry(.42,14,10),new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,opacity:.18,depthWrite:false}),0,0,0);lan.position.set(.6,2.45,0);
+const d=mesh(kite,new THREE.CircleGeometry(.36,4),new THREE.MeshBasicMaterial({color:0xe4572e,side:2}),0,0,0);d.scale.y=1.25;mesh(kite,new THREE.CircleGeometry(.18,4),new THREE.MeshBasicMaterial({color:0xf2c14e,side:2}),0,0,.01).scale.y=1.25;for(let n=1;n<6;n++)mesh(kite,new THREE.SphereGeometry(.035,6,5),flat(n%2?0xf2c14e:0x2e86ab),Math.sin(n*1.3)*.1,-.45-n*.13,0);kite.position.set(.3,2.85,0);
+b.add(lan,kite);g.userData.due={lan,kite}}
+g.add(b)}
 const metal=new THREE.MeshStandardMaterial({color:0xb8743f,metalness:.65,roughness:.35});
 function can(g,i){const c=new THREE.Group(),side=i%2?1:-1;mesh(c,new THREE.CylinderGeometry(.23,.27,.42,24),metal,0,.22,0);mesh(c,new THREE.TorusGeometry(.19,.03,8,24,Math.PI),metal,0,.43,0).rotation.y=1.571;
 mesh(c,new THREE.TorusGeometry(.17,.03,8,20,Math.PI),metal,0,.24,.26).rotation.set(0,-1.571,-1.571);
@@ -168,7 +188,7 @@ function clock(h){const d=new Date();d.setHours(Math.floor(h),Math.floor(h%1*60)
 let sel=-1;
 const step=()=>innerHeight*.8;
 const today=()=>new Date().toDateString();
-function info(){const n=st.people.length,left=st.people.filter(q=>q.last!=today()).length;$("today").textContent=!n?"":left?left+(left==1?" sapling is":" saplings are")+" waiting for water":"Every sapling is watered today"}
+function info(){const ask=st.people.filter(q=>norm(q).points.length&&(q.last!=new Date().toDateString()||q.points.some(isDue)));$("bell").hidden=!ask.length;if(ask.length)$("bell").textContent="\u{1F514} Things to ask "+ask.map(q=>q.n).join(", ");const n=st.people.length,left=st.people.filter(q=>q.last!=today()).length;$("today").textContent=!n?"":left?left+(left==1?" sapling is":" saplings are")+" waiting for water":"Every sapling is watered today"}
 function space(){$("space").style.height=(innerHeight+Math.max(0,st.people.length-1)*step())+"px"}
 function walk(i){scrollTo({top:Math.max(0,Math.min(i,st.people.length-1))*step(),behavior:still?"auto":"smooth"})}
 function size(){ren.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<.8?72:56;cam.updateProjectionMatrix();space()}
@@ -183,10 +203,12 @@ cam.position.set(-look*.12,2.35+bob,z);cam.lookAt(look*(cam.aspect<.8?.62:.45),c
 sky.position.copy(cam.position);stars.position.copy(cam.position);flies.position.set(Math.sin(t*.4)*.5,Math.sin(t*.9)*.2,z-2);
 const a=petals.geometry.attributes.position;for(let k=0;k<a.count;k++){let y=a.getY(k)-(still?0:.008);if(y<0)y=4;a.setY(k,y)}a.needsUpdate=true;petals.position.set(Math.sin(t*.5)*.4,0,z-2);
 if(sun.userData.d){sun.target.position.set(0,0,z-9);sun.position.copy(sun.target.position).addScaledVector(sun.userData.d,40)}
-trees.children.forEach((g,k)=>{g.rotation.z=Math.sin(t*.8+k)*.008;if(g.userData.halo)g.userData.halo.scale.setScalar(1+Math.sin(t*2.5)*.18)});
+const hr=hour??realHour(),dark=hr<6||hr>=18;
+trees.children.forEach((g,k)=>{g.rotation.z=Math.sin(t*.8+k)*.008;const du=g.userData.due;if(du){du.lan.visible=dark;du.kite.visible=!dark;du.lan.rotation.z=Math.sin(t*1.7+k)*.12;du.kite.position.y=2.85+Math.sin(t*1.4+k)*.12;du.kite.rotation.z=Math.sin(t*1.1+k)*.18}if(g.userData.halo)g.userData.halo.scale.setScalar(1+Math.sin(t*2.5)*.18)});
 drops.forEach(d=>{d.userData.v+=.004;d.position.y-=d.userData.v;if(d.position.y<.16)scene.remove(d)});drops=drops.filter(d=>d.position.y>=.16);
 ren.render(scene,cam);requestAnimationFrame(frame)}
-const refresh=()=>{plant();shown="";info()};
+const fonts=()=>{if(!document.fonts)return;const text=st.people.flatMap(p=>norm(p).points.map(x=>x.t)).join(" ");if(text)document.fonts.load("500 31px "+FONTS,text).then(plant).catch(()=>{})};
+const refresh=()=>{plant();shown="";info();fonts()};
 let hold=null,rec=null,busy=false,toastT;
 const dropM=new THREE.MeshBasicMaterial({color:0xbfe4ff,transparent:true,opacity:.85}),dropG=new THREE.SphereGeometry(.028,6,6);
 function say(m,stay){$("toast").textContent=m;$("toast").classList.add("on");clearTimeout(toastT);if(!stay)toastT=setTimeout(()=>$("toast").classList.remove("on"),3200)}
@@ -195,7 +217,7 @@ function pouring(now){if(!hold)return;const g=trees.children[hold.i],c=g.userDat
 c.position.lerpVectors(g.userData.rest,V(-side*.15,1.05,.85),k);c.rotation.x=-.75*k;
 if(u>.25&&u<.8){c.updateWorldMatrix(true,false);for(let n=0;n<3;n++){const d=new THREE.Mesh(dropG,dropM);d.position.copy(c.localToWorld(V((Math.random()-.5)*.14,.44,-.7)));d.userData.v=0;scene.add(d);drops.push(d)}}
 if(u>=1){const p=st.people[hold.i];p.days++;p.last=today();keep();hold=null;refresh();say(p.n+"'s "+p.plant.toLowerCase()+" is watered.")}}
-const sheets=["setup","seeds","menu"],open=id=>{sheets.forEach(s=>$(s).hidden=s!=id);$("tools").hidden=!!id},shut=()=>open(null);
+const sheets=["setup","seeds","menu","callSheet","diary"],open=id=>{sheets.forEach(s=>$(s).hidden=s!=id);$("tools").hidden=!!id},shut=()=>open(null);
 let seedFor=0,skipped=new Set();
 function seeds(i){seedFor=i;$("seedTitle").textContent="Choose a seed for "+st.people[i].n;open("seeds")}
 function arrive(){const p=st.people[sel];if(p&&!p.plant&&!skipped.has(p)&&$("setup").hidden)seeds(sel);else if(!$("seeds").hidden)shut()}
@@ -208,10 +230,11 @@ const t=document.createElement("input");t.type="text";t.maxLength=12;t.placehold
 function setup(add){adding=add;draft=(add?["Friend"]:["Maa","Papa","Dadi"]).map(rel=>({rel,n:""}));$("setupTitle").textContent=add?"Add a person":"Who is in your family?";$("countRow").hidden=add;$("cancel").hidden=!add;$("enter").textContent=add?"Add to garden":"Enter the backyard";rows();open("setup")}
 $("less").onclick=()=>{if(draft.length>1){draft.pop();rows()}};
 $("moreP").onclick=()=>{if(draft.length<12){draft.push({rel:REL[draft.length],n:""});rows()}};
-$("enter").onclick=()=>{const first=st.people.length;draft.forEach(d=>st.people.push({rel:d.rel,n:d.n.trim()||d.rel,plant:"",days:0,last:"",points:[]}));keep();shut();build();refresh();space();
+$("enter").onclick=()=>{const first=st.people.length;draft.forEach(d=>st.people.push({rel:d.rel,n:d.n.trim()||d.rel,plant:"",days:0,last:"",points:[],mem:[]}));keep();shut();build();refresh();space();
 if(adding){walk(first);sel=-1}else{scrollTo(0,0);sel=-1}};
 $("cancel").onclick=shut;$("addBtn").onclick=()=>setup(true);
-$("setBtn").onclick=()=>{const p=st.people[sel];if(!p)return;$("menuTitle").textContent=p.n;open("menu")};
+$("lang").add(new Option("Detect automatically",""));for(const[c,n]of Object.entries(LANGS))$("lang").add(new Option(n,c));$("lang").onchange=e=>{st.people[sel].speaks=e.target.value;keep()};
+$("setBtn").onclick=()=>{const p=st.people[sel];if(!p)return;$("lang").value=p.speaks||"";$("menuTitle").textContent=p.n;open("menu")};
 $("close").onclick=shut;$("change").onclick=()=>seeds(sel);
 $("wipe").onclick=()=>{st.people[sel].points=[];keep();refresh();shut()};
 let sure=0;$("remove").onclick=()=>{if(Date.now()-sure>4000){sure=Date.now();return say("Tap Remove again to delete this person.")}sure=0;st.people.splice(sel,1);keep();shut();sel=-1;build();refresh();space();if(!st.people.length)setup(false)};
@@ -220,21 +243,40 @@ const ray=new THREE.Raycaster();let tap=null;
 function hit(e){ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},cam);const h=ray.intersectObjects(trees.children,true).find(o=>o.object.userData.act);return h&&h.object.userData}
 const onScene=e=>["c","space"].includes(e.target.id)||e.target===document.body||e.target===document.documentElement;
 addEventListener("pointerdown",e=>{const u=onScene(e)&&hit(e);tap=u?{...u,x:e.clientX,y:e.clientY}:null});
-addEventListener("pointerup",e=>{if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<10){const p=st.people[tap.i];if(tap.i!=sel)walk(tap.i);else if(tap.act=="can")pour(tap.i);else if(!p.plant)seeds(tap.i);else talk()}tap=null});
+addEventListener("pointerup",e=>{if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<10){const p=st.people[tap.i];if(tap.i!=sel)walk(tap.i);else if(tap.act=="can")pour(tap.i);else if(tap.act=="mem")diary(tap.i);else if(!p.plant)seeds(tap.i);else talk()}tap=null});
 addEventListener("pointercancel",()=>tap=null);
-async function talk(){if(rec)return rec.stop();if(busy)return;const who=st.people[sel];
-if(!["localhost","127.0.0.1"].includes(location.hostname))return say("The mic works when you run Aangan on your laptop.");
-busy=true;let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){busy=false;return say("Please allow the microphone, then try again.")}
-const parts=[],r=new MediaRecorder(stream);rec=r;r.ondataavailable=e=>parts.push(e.data);
-const limit=setTimeout(()=>rec===r&&r.stop(),20000);
-r.onstop=async()=>{clearTimeout(limit);rec=null;stream.getTracks().forEach(t=>t.stop());say("Sarvam is listening to your note…",true);
-try{const res=await fetch("/api/recap",{method:"POST",headers:{"Content-Type":r.mimeType||"audio/webm","X-Aangan":"1"},body:new Blob(parts,{type:r.mimeType})}),j=await res.json();if(!res.ok)throw new Error(j.error);
-who.points=[...(who.points||[]),...j.points].slice(-6);keep();refresh();say("Added to "+who.n+"'s board.")}
-catch(e){say("Could not save the note. "+e.message)}busy=false};
-r.start();say("Recording… tap the board again to stop.",true)}
+const local=()=>["localhost","127.0.0.1"].includes(location.hostname);
+async function record(ms,label){if(rec){rec.stop();return null}if(busy)return null;if(!local()){say("The mic works when you run Aangan on your laptop.");return null}
+busy=true;let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){busy=false;say("Please allow the microphone, then try again.");return null}
+return new Promise(done=>{const parts=[],r=new MediaRecorder(stream);rec=r;r.ondataavailable=e=>parts.push(e.data);const limit=setTimeout(()=>rec===r&&r.stop(),ms);
+r.onstop=()=>{clearTimeout(limit);rec=null;busy=false;stream.getTracks().forEach(t=>t.stop());done(new Blob(parts,{type:r.mimeType}))};r.start();say(label,true)})}
+async function api(path,type,body,lang){const res=await fetch(path,{method:"POST",headers:{"Content-Type":type,"X-Aangan":"1","X-Date":ymd(),"X-Lang":lang||""},body}),j=await res.json();if(!res.ok)throw new Error(j.error);return j}
+async function talk(){const who=st.people[sel],audio=await record(20000,"Recording in any language… tap the board again to stop.");if(!audio)return;say("Sarvam is listening…",true);
+try{const j=await api("/api/recap",audio.type||"audio/webm",audio,who.speaks);norm(who);
+const fresh=j.points.map(x=>({t:x.text,due:x.due,lang:j.language}));who.points=[...who.points.filter(o=>!fresh.some(f=>f.t==o.t)),...fresh].slice(-6);who.opener={t:j.opener||"",lang:j.language};
+who.mem=[...who.mem,{d:ymd(),text:j.transcript,lang:j.language}].slice(-30);keep();refresh();say("Added to "+who.n+"'s board.")}
+catch(e){say("Could not save the note. "+e.message)}}
+let player=null,run=0;
+function hush(){run++;if(player){player.pause();player=null}}
+async function speak(text,lang,mine){const j=await api("/api/speak","application/json",JSON.stringify({text,language:lang}));if(mine!=run)return;if(j.spoken!=lang&&LANGS[lang])say("Bulbul can't speak "+LANGS[lang]+" yet, so this is in Hindi.");player=new Audio("data:audio/wav;base64,"+j.audio);await player.play();await new Promise(r=>{player.onended=player.onpause=r})}
+function briefing(p){const list=[...norm(p).points].sort((a,b)=>isDue(b)-isDue(a)).slice(0,3),lang=list.length?list[0].lang:"en-IN",open=p.opener&&p.opener.lang==lang?p.opener.t:"";return{lang,text:p.n+". "+[open,...list.map(x=>x.t)].filter(Boolean).map(s=>s.replace(/[.!।\s]+$/,"")).join(". ")}}
+async function listen(people){hush();const mine=run;if(!local())return say("Listening works when you run Aangan on your laptop.");
+const list=people.filter(p=>norm(p).points.length);if(!list.length)return say("Nothing to read yet. Add a note first.");
+try{for(const p of list){if(mine!=run)return;say("Reading "+p.n+"'s notes…");const b=briefing(p);await speak(b.text,b.lang,mine)}}catch(e){say("Could not read it aloud. "+e.message)}}
+function choose(){$("who").innerHTML="";st.people.forEach((p,i)=>{const b=document.createElement("button");b.textContent=p.n;b.onclick=()=>{shut();walk(i);listen([p])};$("who").append(b)});open("callSheet")}
+const simple=s=>s.toLowerCase().replace(/[^a-z ]/g,"").replace(/(.)\1+/g,"$1");
+const ALIAS={Maa:["ma","mumy","mum","mom","amy","mother"],Papa:["dad","dady","father"],Dadi:["dadiji"],Dada:["dadaji"],Nani:["naniji"],Nana:["nanaji"],Sister:["didi","sis"],Brother:["bhai","bhaiya","bro"]};
+$("sayName").onclick=async()=>{hush();const audio=await record(4000,"Say a name… for example, Dadi.");if(!audio)return;
+try{const j=await api("/api/name",audio.type||"audio/webm",audio),words=simple(j.heard).split(" ");
+const i=st.people.findIndex(p=>[p.n,p.rel||"",...(ALIAS[p.rel]||[])].some(a=>a&&words.includes(simple(a))));
+if(i<0)return say("I heard “"+j.heard+"”. Tap a name instead.");shut();walk(i);listen([st.people[i]])}catch(e){say("Could not hear that. "+e.message)}};
+function diary(i){const p=norm(st.people[i]);$("diaryTitle").textContent=p.n+"'s memories";$("pages").innerHTML="";
+[...p.mem].reverse().forEach(m=>{const d=document.createElement("div");d.className="page";const s=document.createElement("small"),t=document.createElement("div"),b=document.createElement("button");
+t.dir=s.dir="auto";s.textContent=new Date(m.d+"T00:00").toLocaleDateString("en-IN",{day:"numeric",month:"long"});t.textContent=m.text;b.textContent="\u{1F50A} Listen";b.onclick=()=>{hush();speak(m.text.slice(0,1400),m.lang,run).catch(e=>say("Could not read it aloud. "+e.message))};d.append(s,t,b);$("pages").append(d)});open("diary")}
+$("bell").onclick=choose;$("readAll").onclick=()=>{shut();listen(st.people)};$("callClose").onclick=()=>{hush();shut()};$("diaryClose").onclick=()=>{hush();shut()};
 let presses={d:0,t:0};addEventListener("keydown",e=>{if(e.target.tagName=="INPUT"||e.target.tagName=="SELECT")return;const k=e.key.toLowerCase();
 if(k=="d"){preview=[1,3,7,14,30,null][presses.d++%6];refresh();say(preview==null?"Live growth":"Demo: day "+preview)}
 if(k=="t"){hour=[7,12,18,21,null][presses.t++%5];shown="";say(hour==null?"Live time":"Demo time")}});
 addEventListener("resize",size);build();plant();size();info();if(!st.people.length)setup(false);requestAnimationFrame(frame);
-if(document.fonts)Promise.all([document.fonts.load("600 40px 'Cormorant Garamond'"),document.fonts.load("500 30px Inter")]).then(plant).catch(()=>{});
+if(document.fonts)Promise.all([document.fonts.load("600 40px 'Cormorant Garamond'"),document.fonts.load("500 30px Inter")]).then(()=>{plant();fonts()}).catch(()=>{});
 </script></body></html>
