@@ -1,9 +1,12 @@
 """Runs Aangan on your laptop and talks to Sarvam, keeping your API key private."""
 import json
 import os
+import re
+import time
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 import requests
 
@@ -48,6 +51,54 @@ def speech_to_text(audio, mime, mode="transcribe", language=None):
     return result["transcript"].strip(), result.get("language_code")
 
 
+SCRIPTS = (
+    ("\u0900-\u097f", "hi-IN"), ("\u0980-\u09ff", "bn-IN"), ("\u0a00-\u0a7f", "pa-IN"),
+    ("\u0a80-\u0aff", "gu-IN"), ("\u0b00-\u0b7f", "od-IN"), ("\u0b80-\u0bff", "ta-IN"),
+    ("\u0c00-\u0c7f", "te-IN"), ("\u0c80-\u0cff", "kn-IN"), ("\u0d00-\u0d7f", "ml-IN"),
+    ("\u0600-\u06ff", "ur-IN"), ("\u1c50-\u1c7f", "sat-IN"), ("\uabc0-\uabff", "mni-IN"),
+)
+
+
+def language_of(text):
+    """A rough guess from the script, for text read from a photo."""
+    counts = [(len(re.findall(f"[{span}]", text)), code) for span, code in SCRIPTS]
+    best, code = max(counts)
+    return code if best > 10 else "en-IN"
+
+
+def read_document(image, mime, language=None):
+    """Sarvam Document AI reads the words in a photo of a letter, card or recipe."""
+    base = "https://api.sarvam.ai/doc-ai/v1/job"
+    headers = {"api-subscription-key": KEY}
+    form = {"output_format": "md", "content_type": "mixed"}
+    if language in LANGUAGES:
+        form["language"] = language
+    r = requests.post(f"{base}/parse", headers=headers, data=form,
+                      files={"file": ("letter.png" if "png" in mime else "letter.jpg", image, mime)}, timeout=60)
+    r.raise_for_status()
+    job = r.json()["job_id"]
+    for _ in range(60):
+        time.sleep(2)
+        r = requests.get(f"{base}/{job}/status", headers=headers, timeout=30)
+        r.raise_for_status()
+        status = r.json()["status"]
+        if status in ("completed", "partially_completed", "failed", "rejected"):
+            break
+    if status not in ("completed", "partially_completed"):
+        print("Document AI job ended as:", r.json())
+        raise ValueError(f"Document AI job {status}")
+    r = requests.get(f"{base}/{job}/results", headers=headers, timeout=60)
+    r.raise_for_status()
+    blocks = [
+        block
+        for document in r.json()["documents"]
+        for page in document.get("pages") or []
+        for block in sorted(page.get("blocks") or [], key=lambda b: b.get("reading_order") or 0)
+    ]
+    text = "\n".join(re.sub(r"<[^>]+>", " ", b.get("text") or "").strip() for b in blocks)
+    return text.strip()[:3000]
+
+
 def valid_date(value):
     try:
         return date.fromisoformat(value).isoformat()
@@ -55,18 +106,30 @@ def valid_date(value):
         return None
 
 
-def key_points(text, today, language):
+def about(name, relation, gender):
+    """Tells the model who the note is about, so it never guesses his or her."""
+    who = f"The note is about {name[:30] or 'a relative'}, the user's {relation[:20] or 'family member'}. "
+    if gender in ("f", "m"):
+        word, pronoun = ("a woman", "she/her") if gender == "f" else ("a man", "he/him")
+        return who + f"They are {word}: use {pronoun} and matching verb forms in every language. "
+    return who + "Their gender is unknown: use their name and never a gendered pronoun. "
+
+
+def key_points(text, today, language, who=""):
     """Sarvam 105B picks what to remember, and when to ask about it."""
     day = date.fromisoformat(today)
     prompt = (
         f"Today is {day:%A}, {today}. The note below is about a family member. "
+        f"{who}"
         "Reply with JSON only: "
         '{"opener": "...", "points": [{"text": "...", "ask_on": "YYYY-MM-DD or null"}]}. '
         "opener is one short warm sentence to begin the next call. "
-        "Give at most 3 points, each under 10 words. "
+        "List every separate thing worth remembering or asking about, up to 6 points, "
+        "most important first, each under 10 words. Leave out small talk and repeats. "
         f"The note is in {LANGUAGES.get(language, 'its own language')}. "
         "Write opener and text in the SAME language and script as the note. Never translate. "
-        "ask_on is the date of an event mentioned in the note, otherwise null. "
+        "ask_on is the date of an event mentioned in the note, as YYYY-MM-DD, otherwise null. "
+        "Work it out from today: a day number such as 'the 29th' means the next 29th. "
         "Use only facts in the note."
     )
     try:
@@ -77,7 +140,7 @@ def key_points(text, today, language):
                 "model": "sarvam-105b",
                 "reasoning_effort": None,
                 "temperature": 0.2,
-                "max_tokens": 700,
+                "max_tokens": 1500,
                 "messages": [
                     {"role": "system", "content": prompt},
                     {"role": "user", "content": text},
@@ -94,10 +157,10 @@ def key_points(text, today, language):
             if p.get("text")
         ]
         if points:
-            return str(found.get("opener") or ""), points[:3]
+            return str(found.get("opener") or ""), points[:6]
     except (requests.RequestException, KeyError, TypeError, ValueError, AttributeError) as error:
         print("Key points failed, saving the words instead:", error)
-    return "", [{"text": text, "due": None}]
+    return "", [{"text": " ".join(text.split())[:90], "due": None}]
 
 
 VOICES = {"bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"}
@@ -163,7 +226,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Not found"})
 
     def do_POST(self):
-        routes = ("/api/recap", "/api/name", "/api/speak")
+        routes = ("/api/recap", "/api/name", "/api/speak", "/api/letter")
         if not (self.local() and self.path in routes and self.headers.get("X-Aangan")):
             return self.reply(404, {"error": "Not found"})
         if not KEY:
@@ -182,12 +245,25 @@ class Handler(BaseHTTPRequestHandler):
                 heard, _ = speech_to_text(body, mime, "translit")
                 return self.reply(200, {"heard": heard})
             chosen = self.headers.get("X-Lang")
-            text, detected = speech_to_text(body, mime, language=chosen)
-            language = chosen if chosen in LANGUAGES else detected or "en-IN"
+            letter = self.path == "/api/letter"
+            if letter:
+                text = read_document(body, mime, chosen)
+                detected = language_of(text)
+                language = detected if detected != "en-IN" or chosen not in LANGUAGES else "en-IN"
+            else:
+                text, detected = speech_to_text(body, mime, language=chosen)
+                language = chosen if chosen in LANGUAGES else detected or "en-IN"
             if not text:
-                return self.reply(400, {"error": "I didn't hear any words."})
+                return self.reply(400, {"error": "I couldn't find any words."})
             today = valid_date(self.headers.get("X-Date")) or date.today().isoformat()
-            opener, points = key_points(text, today, language)
+            who = about(
+                unquote(self.headers.get("X-Name", "")),
+                unquote(self.headers.get("X-Relation", "")),
+                self.headers.get("X-Gender"),
+            )
+            if letter:
+                who += "The note is text read from a photo of a letter, card or recipe connected to them. "
+            opener, points = key_points(text, today, language, who)
             self.reply(200, {"transcript": text, "language": language, "opener": opener, "points": points})
         except requests.HTTPError as error:
             print(error.response.text)

@@ -6,7 +6,7 @@ Built for the Sarvam Year-End Hackathon 2026, Track 06: Call Family More.
 
 ## The idea
 
-We start the year meaning to call our parents and grandparents. Then life gets busy. In Aangan, each person has a plant in your backyard. Call them, water their plant, and watch it grow from seed to bloom. No guilt, only a garden you want to look after.
+We start the year meaning to call our parents and grandparents. Then life gets busy. In Aangan, each person has a plant in your backyard. Call them, water their plant, and watch it grow a little with every watering, from seed to bloom and on without limit. No guilt, only a garden you want to look after.
 
 ## What you can do
 
@@ -15,8 +15,11 @@ We start the year meaning to call our parents and grandparents. Then life gets b
 - Tap a watering can after a call, once a day
 - Speak a note in any of 22 Indian languages or English and see it on that person's board in the same language
 - Hear the notes read aloud before your next call, in 11 languages (others are translated to Hindi first)
-- Get a lantern (night) or a kite (day) when something is due to be asked
-- Reread past notes by tapping the blossoms on a board
+- Give each board a profile picture and pin up to four photos
+- Choose "Read it too" for a letter, wedding card or recipe and get its key points on the board
+- Get a lantern (night) or a kite (day) the day before and the day of a date
+- See a milestone on each board, so you know what your plant grows into next
+- Tap the shiny stones by a plant to revisit past conversations, with their date and time
 
 ## Sarvam products used
 
@@ -26,6 +29,7 @@ We start the year meaning to call our parents and grandparents. Then life gets b
 | Sarvam 105B | Picks the key points, an opening line and dates |
 | Bulbul (text to speech) | Reads the notes aloud |
 | Sarvam Translate | Turns other languages into Hindi so Bulbul can read them |
+| Document AI (Sarvam Vision) | Reads a photo of a letter, wedding card or recipe, so its key points and dates go on the board |
 
 ## Run it
 
@@ -38,7 +42,7 @@ You need Python and a Sarvam API key.
 
 ## Privacy
 
-Your key stays on your computer. Names and notes are saved in your browser. Recordings and note text are sent to Sarvam to be processed. Calls are never recorded.
+Your key stays on your computer. Names, notes and pictures are saved in your browser. Profile pictures and "Just pin it" photos are never sent anywhere. Recordings, note text and photos you choose are sent to Sarvam to be processed. Calls are never recorded.
 
 ## Limits
 
