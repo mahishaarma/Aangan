@@ -148,12 +148,21 @@ const gemM=["#ff2f6d","#16b7ff","#ffb300","#8e4dff","#10d68a","#ff5a1f"].map(c=>
 const gemG=new THREE.SphereGeometry(.16,18,12),gemHit=new THREE.SphereGeometry(.2,8,6),haloG=new THREE.RingGeometry(.2,.235,28),haloM=new THREE.MeshBasicMaterial({color:0xfff0b0,transparent:true,opacity:.55,depthWrite:false});
 function stones(g,i,ghost){const all=norm(st.people[i]).mem,first=Math.max(0,all.length-14);all.slice(first).forEach((m,n)=>{const inner=n>=8,a=inner?.55+(n-8)*.41:.25+n*.38,r=inner?.74:1.1,x=Math.cos(a)*r,z=Math.sin(a)*r;
 const s=mesh(g,gemG,gemM[(first+n)%6],x,.27,z);s.scale.set(1.15,.7,.9);s.rotation.y=a*3;const ring=mesh(g,haloG,haloM,x,.19,z);ring.rotation.x=-1.571;ring.castShadow=false;mesh(g,gemHit,ghost,x,.26,z).userData={act:"mem",i,k:first+n}})}
-const metal=new THREE.MeshStandardMaterial({color:0x1597e5,emissive:0x0a4a78,emissiveIntensity:.45,metalness:.3,roughness:.3});
-function can(g,i){const c=new THREE.Group(),side=i%2?1:-1;mesh(c,new THREE.CylinderGeometry(.23,.27,.42,24),metal,0,.22,0);mesh(c,new THREE.TorusGeometry(.19,.03,8,24,Math.PI),metal,0,.43,0).rotation.y=1.571;
-mesh(c,new THREE.TorusGeometry(.17,.03,8,20,Math.PI),metal,0,.24,.26).rotation.set(0,-1.571,-1.571);
-const s=mesh(c,new THREE.CylinderGeometry(.035,.07,.52,12),metal,0,.3,-.42);s.rotation.x=-1.05;const rose=mesh(c,new THREE.CylinderGeometry(.1,.05,.09,16),metal,0,.44,-.65);rose.rotation.x=-1.05;
+const canT=tex(512,(g,s)=>{g.fillStyle="#ffc400";g.fillRect(0,0,s,s);const cols=["#ffffff","#ff7a00","#0a6fd6","#ffffff","#2b1608","#ff7a00"];
+for(let k=0;k<18;k++){const x=(k%6)*85+(Math.floor(k/6)%2?64:22),y=95+Math.floor(k/6)*155+(k%2?28:-18),r=k%3?30:44,c=cols[(k*5)%6];g.fillStyle=c;for(let p=0;p<6;p++){const a=p*1.047+k;g.beginPath();g.ellipse(x+Math.cos(a)*r*.62,y+Math.sin(a)*r*.62*1.5,r*.36,r*.5,0,0,7);g.fill()}g.fillStyle=c=="#ffffff"?"#ff9d00":"#fff3b0";g.beginPath();g.ellipse(x,y,r*.26,r*.36,0,0,7);g.fill()}});
+const enamel=new THREE.MeshStandardMaterial({color:0xffc400,emissive:0x6b4a00,emissiveIntensity:.5,metalness:.25,roughness:.3});
+const painted=new THREE.MeshStandardMaterial({map:canT,emissive:0xffffff,emissiveMap:canT,emissiveIntensity:.28,metalness:.2,roughness:.32});
+function can(g,i){const c=new THREE.Group(),side=i%2?1:-1;
+mesh(c,new THREE.CylinderGeometry(.2,.29,.46,32,1,true),painted,0,.25,0);mesh(c,new THREE.CircleGeometry(.29,32),enamel,0,.025,0).rotation.x=-1.571;
+for(const[r,y]of[[.29,.03],[.2,.48]])mesh(c,new THREE.TorusGeometry(r,.018,8,32),enamel,0,y,0).rotation.x=1.571;
+mesh(c,new THREE.ConeGeometry(.2,.09,32),enamel,0,.525,0);
+const from=V(0,.13,-.24),to=V(0,.5,-.72),dir=to.clone().sub(from),len=dir.length();dir.normalize();const turn=new THREE.Quaternion().setFromUnitVectors(V(0,1,0),dir);
+mesh(c,new THREE.CylinderGeometry(.032,.065,len,16),enamel,0,(from.y+to.y)/2,(from.z+to.z)/2).quaternion.copy(turn);
+const rose=mesh(c,new THREE.CylinderGeometry(.125,.035,.13,24),enamel,0,to.y+dir.y*.055,to.z+dir.z*.055);rose.quaternion.copy(turn);
+const loop=new THREE.CatmullRomCurve3([V(0,.47,.1),V(0,.66,.3),V(0,.54,.5),V(0,.27,.48),V(0,.1,.27)]);mesh(c,new THREE.TubeGeometry(loop,28,.03,10),enamel,0,0,0);
+c.scale.setScalar(1.15);
 const hit=new THREE.Mesh(new THREE.SphereGeometry(.55,8,6),new THREE.MeshBasicMaterial({visible:false}));hit.position.y=.3;hit.userData={act:"can",i};c.add(hit);
-const rest=V(side*.25,.1,1.4);c.position.copy(rest);c.rotation.y=side*.5;g.add(c);g.userData.can=c;g.userData.rest=rest}
+const rest=V(side*.3,.12,1.4);c.position.copy(rest);c.rotation.y=side*1.35;g.add(c);g.userData.can=c;g.userData.rest=rest;g.userData.turn=side*1.35}
 function mesh(p,g,m,x,y,z){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p.add(o);return o}
 const GAP=11,px=i=>i%2?4.5:-4.5,pz=i=>-i*GAP-8;
 const soilDark=new THREE.MeshStandardMaterial({color:0x140c06,roughness:1});
@@ -273,8 +282,8 @@ const dropM=new THREE.MeshBasicMaterial({color:0xbfe4ff,transparent:true,opacity
 function say(m,stay){$("toast").textContent=m;$("toast").classList.add("on");clearTimeout(toastT);if(!stay)toastT=setTimeout(()=>$("toast").classList.remove("on"),3200)}
 function pour(i){const p=st.people[i];if(hold)return;if(!p.plant)return seeds(i);if(p.last==today())return say("Already watered today. Come back after midnight.");hold={i,t:performance.now()}}
 function pouring(now){if(!hold)return;const g=trees.children[hold.i],c=g.userData.can,u=(now-hold.t)/2600,side=hold.i%2?1:-1,k=Math.min(1,u*4,Math.max(0,(1-u)*5));
-c.position.lerpVectors(g.userData.rest,V(-side*.15,1.05,.85),k);c.rotation.x=-.75*k;
-if(u>.25&&u<.8){c.updateWorldMatrix(true,false);for(let n=0;n<3;n++){const d=new THREE.Mesh(dropG,dropM);d.position.copy(c.localToWorld(V((Math.random()-.5)*.14,.44,-.7)));d.userData.v=0;scene.add(d);drops.push(d)}}
+c.position.lerpVectors(g.userData.rest,V(-side*.15,1.05,.85),k);c.rotation.x=-.75*k;c.rotation.y=g.userData.turn*(1-k);
+if(u>.25&&u<.8){c.updateWorldMatrix(true,false);for(let n=0;n<3;n++){const d=new THREE.Mesh(dropG,dropM);d.position.copy(c.localToWorld(V((Math.random()-.5)*.16,.55,-.81)));d.userData.v=0;scene.add(d);drops.push(d)}}
 if(u>=1){const p=st.people[hold.i];p.days++;p.last=today();keep();hold=null;refresh();grown={i:st.people.indexOf(p),t:now};const m=MILES.find(m=>m[0]==p.days),nx=nextMile(p.days);say(m?p.n+"'s "+p.plant.toLowerCase()+" reached: "+m[1]+"!":p.n+"'s "+p.plant.toLowerCase()+" grew a little. "+nx[1]+" in "+(nx[0]-p.days)+(nx[0]-p.days==1?" day.":" days."))}}
 const sheets=["pick","setup","seeds","menu","callSheet","diary","guide"],open=id=>{sheets.forEach(s=>$(s).hidden=s!=id);$("tools").hidden=!!id},shut=()=>open(null);
 let seedFor=0,skipped=new Set();
