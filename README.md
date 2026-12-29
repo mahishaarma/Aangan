@@ -192,6 +192,16 @@ Aangan uses a simple progress system:
 A missed day does not take away progress.
 
 ---
+Interactive Demo Controls for Judges:
+Aangan includes keyboard shortcuts that allow judges to explore the garden's visual changes without waiting for real days or hours to pass.
+Keyboard Key	Function
+'D'	Cycles through tree-growth previews: Day 1, 2, 3, 4, 5, 10, 20, 35, 100 and 365, then returns to live growth.
+'T'	Cycles through different times of the day: 7 AM, 12 PM, 6 PM and 9 PM, then returns to live time.
+How to explore
+1. Open the Aangan Live App on a desktop browser.
+2. Press D repeatedly to observe how trees evolve across different growth stages.
+3. Press T repeatedly to experience the garden during morning, afternoon, evening and night.
+4. Continue pressing the keys to return to the live garden.
 
 ## Technology stack
 
