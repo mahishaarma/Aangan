@@ -318,12 +318,11 @@ const onScene=e=>["c","space"].includes(e.target.id)||e.target===document.body||
 addEventListener("pointerdown",e=>{const u=onScene(e)&&hit(e);tap=u?{...u,x:e.clientX,y:e.clientY}:null});
 addEventListener("pointerup",e=>{if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<10){const p=st.people[tap.i];if(tap.i!=sel)walk(tap.i);else if(tap.act=="can")pour(tap.i);else if(tap.act=="mem")diary(tap.i,tap.k);else if(rec)talk();else if(tap.act=="face")choosePhoto("face");else if(tap.act=="cam")choosePhoto("pin");else if(!p.plant)seeds(tap.i);else if(tap.act=="mic")talk();else readBoard(tap.i)}tap=null});
 addEventListener("pointercancel",()=>tap=null);
-const local=()=>["localhost","127.0.0.1"].includes(location.hostname);
-async function record(ms,label){if(rec){rec.stop();return null}if(busy)return null;if(!local()){say("The mic works when you run Aangan on your laptop.");return null}
+async function record(ms,label){if(rec){rec.stop();return null}if(busy)return null;
 busy=true;let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){busy=false;say("Please allow the microphone, then try again.");return null}
-return new Promise(done=>{const parts=[],r=new MediaRecorder(stream);rec=r;r.ondataavailable=e=>parts.push(e.data);const limit=setTimeout(()=>rec===r&&r.stop(),ms);
-r.onstop=()=>{clearTimeout(limit);rec=null;busy=false;stream.getTracks().forEach(t=>t.stop());done(new Blob(parts,{type:r.mimeType}))};r.start();say(label,true)})}
-async function api(path,type,body,lang,who){const res=await fetch(path,{method:"POST",headers:{"Content-Type":type,"X-Aangan":"1","X-Date":ymd(),"X-Lang":lang||"",...(who?{"X-Name":encodeURIComponent(who.n),"X-Relation":encodeURIComponent(who.rel||""),"X-Gender":sexOf(who)}:{})},body}),j=await res.json();if(!res.ok)throw new Error(j.error);return j}
+return new Promise(done=>{const parts=[],r=new MediaRecorder(stream);rec=r;r.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};const limit=setTimeout(()=>rec===r&&r.stop(),ms);
+r.onstop=()=>{clearTimeout(limit);rec=null;busy=false;stream.getTracks().forEach(t=>t.stop());done(new Blob(parts,{type:r.mimeType||(parts[0]&&parts[0].type)||"audio/webm"}))};r.start();say(label,true)})}
+async function api(path,type,body,lang,who){const res=await fetch(path,{method:"POST",headers:{"Content-Type":type,"X-Aangan":"1","X-Date":ymd(),"X-Lang":lang||"",...(who?{"X-Name":encodeURIComponent(who.n),"X-Relation":encodeURIComponent(who.rel||""),"X-Gender":sexOf(who)}:{})},body});const raw=await res.text();let j={};try{j=raw?JSON.parse(raw):{}}catch(e){}if(!res.ok)throw new Error(j.error||("Server returned "+res.status));return j}
 function saveNote(who,j,kind){norm(who);const fresh=j.points.map(x=>({t:x.text,due:x.due,lang:j.language}));addPoints(who,fresh);who.opener={t:j.opener||"",lang:j.language};
 who.mem=[...who.mem,{d:ymd(),at:new Date().toISOString(),kind,text:j.transcript,lang:j.language,points:fresh.map(x=>({t:x.t,due:x.due}))}].slice(-200);keep();refresh();
 const d=fresh.filter(x=>x.due&&daysTo(x.due)>=0).sort((a,b)=>a.due<b.due?-1:1)[0];say(d?(daysTo(d.due)<=1?"A lantern or kite is up for "+niceDate(d.due)+".":"Saved. A lantern and kite will appear the day before "+niceDate(d.due)+"."):"Added to "+who.n+"'s board.")}
@@ -336,8 +335,10 @@ if(photoUse=="face"){who.face=shrink(img,260,.82,true);keep();refresh();return s
 chosen={who,img};$("preview").src=shrink(img,500,.8);open("pick")}catch(e){say("Could not open that picture.")}};
 function pin(){const{who,img}=chosen,full=who.photos.length>=4;who.photos=[...who.photos,shrink(img,320,.75)].slice(-4);keep();refresh();shut();say(full?"Pinned. The oldest photo made room.":"Pinned to "+who.n+"'s board.")}
 $("justPin").onclick=()=>{pin();chosen=null};
-$("readPin").onclick=async()=>{const{who,img}=chosen;pin();chosen=null;if(!local())return say("Pinned. Reading works when you run Aangan on your laptop.");busy=true;say("Sarvam is reading the photo… this can take a minute.",true);
-try{const body=await(await fetch(shrink(img,2000,.88))).blob(),j=await api("/api/letter","image/jpeg",body,who.speaks,who);saveNote(who,j,"letter")}
+$("readPin").onclick=async()=>{const{who,img}=chosen;pin();chosen=null;busy=true;say("Sarvam is reading the photo… this can take a minute.",true);
+try{const body=await(await fetch(shrink(img,1600,.85))).blob();let j=await api("/api/letter","image/jpeg",body,who.speaks,who);
+if(j.status=="processing"&&j.job_id){const job_id=j.job_id;for(let k=0;k<48;k++){await new Promise(r=>setTimeout(r,2500));j=await api("/api/letter","application/json",JSON.stringify({job_id}),who.speaks,who);if(j.status!="processing")break}if(j.status=="processing")throw new Error("Reading took too long. Please try again.")}
+saveNote(who,j,"letter")}
 catch(e){say("The photo is pinned, but could not be read. "+e.message)}busy=false};
 $("noPin").onclick=()=>{chosen=null;shut()};
 function readBoard(i){const p=norm(st.people[i]),list=current(i);$("diaryTitle").textContent=p.n+"'s board";$("pages").innerHTML="";$("allMem").hidden=!p.mem.length;$("allMem").onclick=()=>diary(i);
@@ -351,7 +352,7 @@ let player=null,run=0;
 function hush(){run++;if(player){player.pause();player=null}}
 async function speak(text,lang,mine){const j=await api("/api/speak","application/json",JSON.stringify({text,language:lang}));if(mine!=run)return;if(j.spoken!=lang&&LANGS[lang])say("Bulbul can't speak "+LANGS[lang]+" yet, so this is in Hindi.");player=new Audio("data:audio/wav;base64,"+j.audio);await player.play();await new Promise(r=>{player.onended=player.onpause=r})}
 function briefing(p){const list=[...norm(p).points].sort((a,b)=>isDue(b)-isDue(a)).slice(0,3),lang=list.length?list[0].lang:"en-IN",open=p.opener&&p.opener.lang==lang?p.opener.t:"";return{lang,text:p.n+". "+[open,...list.map(x=>x.t)].filter(Boolean).map(s=>s.replace(/[.!।\s]+$/,"")).join(". ")}}
-async function listen(people){hush();const mine=run;if(!local())return say("Listening works when you run Aangan on your laptop.");
+async function listen(people){hush();const mine=run;
 const list=people.filter(p=>norm(p).points.length);if(!list.length)return say("Nothing to read yet. Add a note first.");
 try{for(const p of list){if(mine!=run)return;say("Reading "+p.n+"'s notes…");const b=briefing(p);await speak(b.text,b.lang,mine)}}catch(e){say("Could not read it aloud. "+e.message)}}
 function choose(){$("who").innerHTML="";st.people.forEach((p,i)=>{const b=document.createElement("button");b.textContent=p.n;b.onclick=()=>{shut();walk(i);listen([p])};$("who").append(b)});open("callSheet")}
@@ -368,7 +369,7 @@ s.textContent=new Date(m.at||m.d+"T00:00").toLocaleDateString("en-IN",{weekday:"
 t.textContent=m.text.length>600?m.text.slice(0,600)+"…":m.text;
 a.textContent=(m.points||[]).length?"To ask: "+m.points.map(x=>x.t+(x.due?" ("+niceDate(x.due)+")":"")).join(" · "):"";
 b.textContent="\u{1F50A} Listen";b.onclick=()=>{hush();speak(m.text.slice(0,1400),m.lang,run).catch(e=>say("Could not read it aloud. "+e.message))};d.append(s,t,a,b);$("pages").append(d)});open("diary")}
-$("bell").onclick=()=>{choose();if(local())$("sayName").click();else say("Tap a name. Voice works on your laptop.")};$("readAll").onclick=()=>{shut();listen(st.people)};$("callClose").onclick=()=>{hush();shut()};$("diaryClose").onclick=()=>{hush();shut()};
+$("bell").onclick=()=>{choose();$("sayName").click()};$("readAll").onclick=()=>{shut();listen(st.people)};$("callClose").onclick=()=>{hush();shut()};$("diaryClose").onclick=()=>{hush();shut()};
 let presses={d:0,t:0};addEventListener("keydown",e=>{if(e.target.tagName=="INPUT"||e.target.tagName=="SELECT")return;const k=e.key.toLowerCase();
 if(k=="d"){preview=[1,2,3,4,5,10,20,35,100,365,null][presses.d++%11];refresh();say(preview==null?"Live growth":"Demo: day "+preview)}
 if(k=="t"){hour=[7,12,18,21,null][presses.t++%5];shown="";say(hour==null?"Live time":"Demo time")}});

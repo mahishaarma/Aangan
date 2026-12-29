@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/recap.py": {
+      "maxDuration": 60
+    },
+    "api/name.py": {
+      "maxDuration": 60
+    },
+    "api/speak.py": {
+      "maxDuration": 60
+    },
+    "api/letter.py": {
+      "maxDuration": 60
+    }
+  }
+}
